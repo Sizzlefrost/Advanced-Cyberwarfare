@@ -12,6 +12,7 @@
 
 -- util should be fine, as it doesn't have any strings or includes with strings
 local util = include( "modules/util" )
+local array = include("modules/array")
 
 
 local function appendUI( modApi, UI_inserts, UI_mods, optName )
@@ -198,7 +199,7 @@ local function init( modApi )
 end
 
 -- load may be called multiple times with different options enabled
-local function load( modApi, options, params )
+local function load( modApi, options, params, mod_options )
 
     local scriptPath = modApi:getScriptPath()
 
@@ -216,11 +217,63 @@ local function load( modApi, options, params )
     
     --PROGRAMS
     if options["ac_programs"] and options["ac_programs"].enabled then
-        local mainframe_abilities = include( scriptPath.."/mainframe_abilities" )
-        local mainframe_common = include(scriptPath.."/mainframe_common")
-        for name, ability in pairs(mainframe_abilities) do
-            modApi:addMainframeAbility( name, ability )
-        end
+		local SELECTABLE_PROGRAMS = include(scriptPath .. "/serverdefs").SELECTABLE_PROGRAMS
+		local PEMod = mod_manager:findModByName("Programs Extended")
+		local PE = PEMod and mod_options[PEMod.id]
+		local PERebalanceValue = PE
+			and PE.enabled
+			and PE.options
+			and PE.options.rarity_rebalance
+			and PE.options.rarity_rebalance.value
+
+		local mainframe_abilities = include(scriptPath .. "/mainframe_abilities")
+		for name, ability in pairs(mainframe_abilities) do
+			if not PERebalanceValue or PERebalanceValue == 0 then
+				-- no change needed
+			elseif PERebalanceValue == 1 then
+				-- breaker split
+				if ability.PROGRAM_LIST and ability.PROGRAM_NO_BREAKER_LIST then
+					ability = util.tcopy(ability)
+					ability.PROGRAM_NO_BREAKER_LIST = ability.PROGRAM_LIST
+					ability.PROGRAM_LIST = nil
+				end
+			elseif PERebalanceValue == 2 then
+				-- generator split
+				if array.find(SELECTABLE_PROGRAMS[1], name) then
+					-- generator
+					ability = util.tcopy(ability)
+					ability.PROGRAM_LIST = ability.PROGRAM_LIST or ability.PROGRAM_NO_BREAKER_LIST or 10
+					ability.PROGRAM_NO_BREAKER_LIST = nil
+				elseif
+					ability.PROGRAM_LIST and not ability.PROGRAM_NO_BREAKER_LIST
+					or array.find(SELECTABLE_PROGRAMS[2], name)
+				then
+					-- breaker
+					ability = util.tcopy(ability)
+					ability.PROGRAM_NO_BREAKER_LIST = ability.PROGRAM_NO_BREAKER_LIST or ability.PROGRAM_LIST or 10
+					ability.PROGRAM_LIST = nil
+				elseif ability.PROGRAM_LIST or ability.PROGRAM_NO_BREAKER_LIST then
+					-- everything else that could be offered in a shop
+					ability = util.tcopy(ability)
+					ability.PROGRAM_NO_BREAKER_LIST = ability.PROGRAM_NO_BREAKER_LIST or ability.PROGRAM_LIST or 10
+					ability.PROGRAM_LIST = nil
+				end
+			elseif
+				PERebalanceValue == 3
+				and (
+					ability.PROGRAM_LIST
+					or ability.PROGRAM_NO_BREAKER_LIST
+					or array.find(SELECTABLE_PROGRAMS[1], name)
+					or array.find(SELECTABLE_PROGRAMS[2], name)
+				)
+			then
+				-- equalized
+				ability = util.tcopy(ability)
+				ability.PROGRAM_LIST = 10
+				ability.PROGRAM_NO_BREAKER_LIST = 10
+			end
+			modApi:addMainframeAbility(name, ability)
+		end
         -- alternate costs
         --include( scriptPath.."/alt_mainframe_resources" )
     end
